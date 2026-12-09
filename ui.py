@@ -1,6 +1,6 @@
 import bpy
 
-from . import fog
+from . import fog, rain
 
 
 class RPJSidebarPanel:
@@ -35,6 +35,18 @@ class RPJ_PT_fog(RPJSidebarPanel, bpy.types.Panel):
 class RPJ_PT_rain(RPJSidebarPanel, bpy.types.Panel):
     bl_label = "Rain"
     bl_order = 1
+
+    def draw(self, context):
+        emitter = rain.rain_emitter(context.scene)
+        checkbox = "CHECKBOX_HLT" if rain.rain_is_enabled(emitter) else "CHECKBOX_DEHLT"
+        self.layout.operator("rpj.toggle_rain", text="Effect on / off toggle", icon=checkbox, emboss=False)
+
+        if emitter is not None:
+            settings = emitter.particle_systems[0].settings
+            column = self.layout.column(align=True)
+            column.prop(settings, "count", text="Particle Count")
+            column.prop(settings, "particle_size", text="Drop Scale")
+            column.prop(settings, "instance_object", text="Rain Particle")
 
 
 class RPJ_PT_clouds(RPJSidebarPanel, bpy.types.Panel):
