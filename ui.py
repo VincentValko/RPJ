@@ -1,0 +1,52 @@
+import bpy
+
+from . import fog
+
+
+class RPJSidebarPanel:
+    """shared settings for all rpj panels"""
+
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "RPJ"
+    bl_options = {"DEFAULT_CLOSED"}
+
+    def draw(self, context):
+        # The panels are empty until their feature controls are added.
+        pass
+
+
+class RPJ_PT_fog(RPJSidebarPanel, bpy.types.Panel):
+    bl_label = "Fog"
+    bl_order = 0
+
+    def draw(self, context):
+        cube = fog.find_fog_cube(context.scene)
+        checkbox = "CHECKBOX_HLT" if fog.fog_is_enabled(cube) else "CHECKBOX_DEHLT"
+        self.layout.operator("rpj.toggle_fog", text="Effect on / off toggle", icon=checkbox, emboss=False)
+
+        scatter = fog.fog_scatter(cube) if cube is not None else None
+        if scatter is not None:
+            column = self.layout.column(align=True)
+            column.prop(scatter.inputs["Density"], "default_value", text="Density")
+            column.prop(scatter.inputs["Anisotropy"], "default_value", text="Anisotropy", slider=True)
+
+
+class RPJ_PT_rain(RPJSidebarPanel, bpy.types.Panel):
+    bl_label = "Rain"
+    bl_order = 1
+
+
+class RPJ_PT_clouds(RPJSidebarPanel, bpy.types.Panel):
+    bl_label = "Clouds"
+    bl_order = 2
+
+
+class RPJ_PT_lightning(RPJSidebarPanel, bpy.types.Panel):
+    bl_label = "Lightning"
+    bl_order = 3
+
+
+class RPJ_PT_lighting(RPJSidebarPanel, bpy.types.Panel):
+    bl_label = "Sky"
+    bl_order = 4
