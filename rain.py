@@ -2,7 +2,6 @@ import math
 
 import bmesh
 import bpy
-from bpy.app.handlers import persistent
 from mathutils import Vector
 
 from . import fog
@@ -45,8 +44,7 @@ def create_raindrop(scene):
         geometry.to_mesh(mesh)
     finally:
         geometry.free()
-    for face in mesh.polygons:
-        face.use_smooth = True
+    mesh.shade_smooth()
 
     drop = bpy.data.objects.new("Rain", mesh)
     scene.collection.objects.link(drop)
@@ -96,7 +94,6 @@ def create_rain_emitter(context):
         [],
         [(0, 1, 2, 3)],  # Face down so positive normal velocity sends drops toward the ground.
     )
-    mesh.update()
     emitter = bpy.data.objects.new("RPJ Rain", mesh)
     scene.collection.objects.link(emitter)
     emitter.location = ((lower.x + upper.x) / 2, (lower.y + upper.y) / 2, upper.z + height)
@@ -139,25 +136,7 @@ def create_rain_emitter(context):
     settings.size_random = 1.0
     settings.instance_object = drop
     hide_raindrop_source(scene, drop)
-    emitter["rpj_rain_particle_picker"] = True
     return emitter
-
-
-@persistent
-def upgrade_rain_particles(_unused=None):
-    for scene in bpy.data.scenes:
-        emitter = rain_emitter(scene)
-        if emitter is None or emitter.get("rpj_rain_particle_picker"):
-            continue
-
-        # Older panels allowed display modes that hide the instanced object.
-        settings = emitter.particle_systems[0].settings
-        settings.display_method = "RENDER"
-        drop = settings.instance_object
-        if drop is not None and drop.get("rpj_rain") and drop.name.split(".")[0] == "RPJ Raindrop":
-            drop.name = "Rain"
-            hide_raindrop_source(scene, drop)
-        emitter["rpj_rain_particle_picker"] = True
 
 
 class RPJ_OT_toggle_rain(bpy.types.Operator):
@@ -184,8 +163,7 @@ class RPJ_OT_toggle_rain(bpy.types.Operator):
             scene.eevee.motion_blur_steps = 10
         else:
             hide_rain = rain_is_enabled(emitter)
-            emitter.hide_viewport = hide_rain
-            emitter.hide_render = hide_rain
+            emitter.hide_viewport = emitter.hide_render = hide_rain
             drop = emitter.particle_systems[0].settings.instance_object
             if not hide_rain and drop is not None and drop.get("rpj_rain") and drop.hide_viewport:
                 hide_raindrop_source(scene, drop)
@@ -194,12 +172,7 @@ class RPJ_OT_toggle_rain(bpy.types.Operator):
 
 def register():
     bpy.types.Scene.rpj_rain_emitter = bpy.props.PointerProperty(type=bpy.types.Object)
-    bpy.app.handlers.load_post.append(upgrade_rain_particles)
-    bpy.app.timers.register(upgrade_rain_particles)
 
 
 def unregister():
-    if bpy.app.timers.is_registered(upgrade_rain_particles):
-        bpy.app.timers.unregister(upgrade_rain_particles)
-    bpy.app.handlers.load_post.remove(upgrade_rain_particles)
     del bpy.types.Scene.rpj_rain_emitter

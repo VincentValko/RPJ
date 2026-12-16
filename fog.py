@@ -2,10 +2,12 @@ import bpy
 
 
 FOG_NAME = "RPJ Fog"
+BASE_DENSITY = "rpj_fog_density"
+BASE_DENSITY_PATH = f'["{BASE_DENSITY}"]'
 
 
 def fog_scatter(cube):
-    if not cube.material_slots:
+    if cube is None or not cube.material_slots:
         return None
 
     material = cube.material_slots[0].material
@@ -23,17 +25,80 @@ def find_fog_cube(scene):
     if cube is not None and cube.name in scene.objects:
         return cube
 
-    # Recognize cubes created before the scene stored a reference to them.
-    for cube in scene.objects:
-        base_name, _, suffix = cube.name.rpartition(".")
-        if cube.name == FOG_NAME or (base_name == FOG_NAME and suffix.isdecimal()):
-            if cube.type == "MESH" and fog_scatter(cube) is not None:
-                return cube
     return None
 
 
 def fog_is_enabled(cube):
     return cube is not None and not (cube.hide_viewport and cube.hide_render)
+
+
+def density_driver(density):
+    animation = density.id_data.animation_data
+    if animation is not None:
+        return animation.drivers.find(density.path_from_id("default_value"))
+    return None
+
+
+def has_compensation(cube, curve):
+    if curve is None or BASE_DENSITY not in cube:
+        return False
+    return any(
+        variable.name == "base"
+        and variable.targets[0].id == cube
+        and variable.targets[0].data_path == BASE_DENSITY_PATH
+        for variable in curve.driver.variables
+    )
+
+
+def enable_compensation(cube, density):
+    # Keep the slider value separate from the density Blender calculates.
+    cube[BASE_DENSITY] = density.default_value
+    cube.id_properties_ui(BASE_DENSITY).update(
+        min=0.0, soft_max=1.0, precision=4,
+        description="Fog density for a cube 2 Blender units wide",
+    )
+    cube.update_tag()
+    driver = density.driver_add("default_value").driver
+    driver.type = "SCRIPTED"
+    for name, path in (
+        ("base", BASE_DENSITY_PATH),
+        ("dx", "dimensions[0]"),
+        ("dy", "dimensions[1]"),
+        ("dz", "dimensions[2]"),
+    ):
+        variable = driver.variables.new()
+        variable.name = name
+        variable.type = "SINGLE_PROP"
+        variable.targets[0].id = cube
+        variable.targets[0].data_path = path
+
+    # Blender's default cube is 2 units wide. Dimensions survive Apply Scale.
+    driver.expression = "base * 2 / max(dx, dy, dz, 0.0001)"
+
+
+class RPJ_OT_toggle_fog_compensation(bpy.types.Operator):
+    bl_idname = "rpj.toggle_fog_compensation"
+    bl_label = "Auto Density Compensation"
+    bl_description = "Adjust fog density using the longest side of the fog cube"
+    bl_options = {"UNDO"}
+
+    def execute(self, context):
+        cube = find_fog_cube(context.scene)
+        scatter = fog_scatter(cube)
+        if scatter is None:
+            return {"CANCELLED"}
+
+        density = scatter.inputs["Density"]
+        curve = density_driver(density)
+        if has_compensation(cube, curve):
+            density.driver_remove("default_value")
+            density.default_value = cube[BASE_DENSITY]
+        elif density.is_linked or curve is not None:
+            self.report({"WARNING"}, "Fog density already has a link or driver")
+            return {"CANCELLED"}
+        else:
+            enable_compensation(cube, density)
+        return {"FINISHED"}
 
 
 def create_fog_cube(context):
@@ -75,9 +140,7 @@ class RPJ_OT_toggle_fog(bpy.types.Operator):
         if cube is None:
             cube = create_fog_cube(context)
         else:
-            hide_fog = fog_is_enabled(cube)
-            cube.hide_viewport = hide_fog
-            cube.hide_render = hide_fog
+            cube.hide_viewport = cube.hide_render = fog_is_enabled(cube)
         scene.rpj_fog_cube = cube
         return {"FINISHED"}
 
