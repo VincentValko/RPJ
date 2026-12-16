@@ -31,7 +31,6 @@ def create_world():
     disc.operation = "LESS_THAN"
     add = node("ShaderNodeMixRGB", "Add Disc", -440, 470)
     add.blend_type = "ADD"
-    add.inputs[2].default_value = (95, 64, 28, 1)
     link = tree.links.new
     link(coords.outputs["Generated"], distance.inputs[0])
     link(distance.outputs["Value"], disc.inputs[0])
@@ -81,7 +80,9 @@ class RPJ_PG_sky(bpy.types.PropertyGroup):
         nodes["Atmosphere"].sun_elevation = elevation
         nodes["Atmosphere"].sun_rotation = rotation
         self.sun.rotation_euler = (elevation - pi / 2, 0, -rotation)
-        self.sun.data.energy = self.sun_strength * (1 - self.blend)
+        # Fade direct sunlight over the last degree above the horizon.
+        sunlight = max(0, min(1, elevation / radians(1)))
+        self.sun.data.energy = self.sun_strength * (1 - self.blend) * sunlight
         self.sun.data.angle = self.angle
 
         # At zero rotation the sky's Sun lies towards +Y.
@@ -89,13 +90,16 @@ class RPJ_PG_sky(bpy.types.PropertyGroup):
             sin(rotation) * cos(elevation), cos(rotation) * cos(elevation), sin(elevation)
         )
         nodes["Sun Disc"].inputs[1].default_value = 2 * sin(self.angle / 4) if self.disc else 0
+        # Estimate the visible fraction as the disc crosses the horizon.
+        visible = max(0, min(1, 0.5 + elevation / self.angle)) if self.angle else 0
+        nodes["Add Disc"].inputs[2].default_value = (95 * visible, 64 * visible, 28 * visible, 1)
         nodes["Day/Night"].inputs[0].default_value = self.blend
         nodes["Day"].inputs["Strength"].default_value = 0.11 * self.sky_strength
         nodes["Night"].inputs["Strength"].default_value = 0.75 * self.night_brightness
 
-    elevation: FloatProperty(name="Sun Elevation", subtype="ANGLE", min=0, max=pi / 2,
+    elevation: FloatProperty(name="Sun Elevation", subtype="ANGLE", min=-pi / 2, max=pi / 2,
                              default=radians(35), update=update_sky)
-    rotation: FloatProperty(name="Sun Rotation", subtype="ANGLE", min=0, max=2 * pi,
+    rotation: FloatProperty(name="Sun Rotation", subtype="ANGLE", min=-2 * pi, max=2 * pi,
                             update=update_sky)
     sun_strength: FloatProperty(name="Sun Strength", min=0, soft_max=10, default=3, update=update_sky)
     sky_strength: FloatProperty(name="Sky Strength", min=0, soft_max=5, default=1, update=update_sky)
